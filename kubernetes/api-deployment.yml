@@ -36,7 +36,7 @@ spec:
 
       containers:
         - name: api
-          image: "${ACR_NAME}".azurecr.io/employee-greeting-api:1.0.0
+          image: "${ACR_LOGIN_SERVER}/employee-greeting-api:${IMAGE_TAG}"
 
           ports:
             - name: http

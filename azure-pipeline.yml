@@ -1,0 +1,217 @@
+trigger: 
+  branches: 
+    include: 
+
+variable: 
+
+   - group: vg-employee-greeting-shared
+
+   - name: IMAGE_TAG
+     value: $(Build.BuildId)
+
+stages: 
+
+  - stage: Build
+    displayName: "Build and validate Application"
+    jobs: 
+      - job:
+        displayName: "Build .NET Application"
+        pool: 
+         vmImage: 'ubuntu-latest'
+
+        steps: 
+          - checkout: self 
+
+          - task: UseDotNet@2
+            displayName: "install .NET SDK 10"
+            inputs: 
+              packageType: SDK
+              version: "10.0.X"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Restore NuGet Packages"
+            inputs: 
+              command: Restore
+              projects: "api/EmployeeGreenting.Api.csproj"
+
+          - task: DotNetCoreCLI@2
+            displayName: "Build Backend API"
+            inputs: 
+              command: build 
+              projects: "api/EmployeeGreenting.Api.csproj"
+              arguments: >
+                --configuration Release
+                --no-Restore
+
+  - stage: BuildImages
+    displayName: "Build and Push Docker Images"
+    dependson: Build
+    condition: succeeded()
+    
+    jobs:
+      - job: DockerBuild
+        displayName: "Build Image in ACR"
+        pool: 
+         vmImage: 'ubuntu-latest'
+
+        steps: 
+          - checkout: self
+          - task: AzureCLI@2
+            displayName: "Build frontend and Backend Images"
+            inputs: 
+              azureSubscription: "Azure subscription 1"
+              sccriptType: bash
+              scriptLocation: inlineScript
+              inlineScript:  | 
+                set -euo pipefail
+                # validate ACR configuration.
+                :"${ACR_NAME:?ACR_NAME is required}"
+                :"${IMAGE_TAG:?IMAGE_TAG is required}"
+
+                echo "Building backend Docker image.."
+
+                az acr build \
+                  --registry "${ACR_NAME}"\
+                  --image "employee-greeting-api:${IMAGE_TAG}"\
+                  ./api
+
+                echo "Building frontend Docker image.."
+                
+                az acr build \
+                  --registry "${ACR_NAME}"\
+                  --image "employee-greeting-web:${IMAGE_TAG}"\
+                  ./frontend
+
+                echo "Docker images successfully built."
+
+            env: 
+              ACR_NAME: $(ACR_NAME)
+              IMAGE_TAG: $(IMAGE_TAG)      
+
+  - stage: DeployDev
+    displayNamme: "Deploy to Development AKS"
+    dependson: BuildImages
+    condition": succeeded()
+
+    variables:
+      - group: vg-employee-greeting-dev
+
+    jobs: 
+      - Deployment: DeployDevApplication
+        displayName: "Deploy Employee Greeting Application"
+        evironment: employee-greeting-dev
+        pool: 
+          vmImage: 'ubuntu-latest'
+
+        strategy:  
+          runOnce: 
+            deploy: 
+              steps: 
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: "Deploy to Development AKS"
+                  inputs: 
+                    azureSubscription: "Azure subscription 1"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+
+                      echo  "starting dev deployment"
+                      
+                      # install kubernetes CLI tools
+                      az aks install-cli
+         
+                      export KUBECONFIG="${AGENT_TEMDIRECTORY}/kubeconfig"
+
+                      bash scripts/deploy-workload.sh
+                      echo "dev deployment successful."
+                    env: 
+                      # Azure infrastructure.
+                      RESOURCE_GROUP: $(RESOURCE_GROUP)
+                      AKS_NAME: $(AKS_NAME)
+
+                      # workload Identity.
+                      IDENTITY_RESOURCE_GROUP: $(IDENTITY_RESOURCE_GROUP)
+                      MANAGED_IDENTITY_NAME: $(MANAGED_IDENTITY_NAME)
+
+                      # Azure key vault
+                      KEYVAULT_NAME: $(KEYVAULT_NAME)
+
+                      # Azure container registry
+                      ACR_NAME: $(ACR_NAME)
+
+                      # Docker image version
+                      IMAGE_TAG: $(IMAGE_TAG)
+
+                      # pipeline agent temp directory
+                      AGENT_TEMDIRECTORY: $(Agent.TemDirectory)  
+  
+
+
+  - stage: DeployProd
+    displayNamme: "Deploy to Prod AKS"
+    dependson: BuildImages
+    condition": succeeded()
+
+    variables:
+      - group: vg-employee-greeting-prod
+
+    jobs: 
+      - Deployment: DeployProdApplication
+        displayName: "Deploy Employee Greeting prod Application"
+        evironment: employee-greeting-prod
+        pool: 
+          vmImage: 'ubuntu-latest'
+
+        strategy:  
+          runOnce: 
+            deploy: 
+              steps: 
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: "Deploy to prod AKS"
+                  inputs: 
+                    azureSubscription: "Azure subscription 2"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+
+                      echo  "starting prod deployment"
+                      
+                      # install kubernetes CLI tools
+                      az aks install-cli
+         
+                      export KUBECONFIG="${AGENT_TEMDIRECTORY}/kubeconfig"
+
+                      bash scripts/deploy-workload.sh
+                      echo "prod deployment successful."
+                    env: 
+                      # Azure infrastructure.
+                      RESOURCE_GROUP: $(RESOURCE_GROUP)
+                      AKS_NAME: $(AKS_NAME)
+
+                      # workload Identity.
+                      IDENTITY_RESOURCE_GROUP: $(IDENTITY_RESOURCE_GROUP)
+                      MANAGED_IDENTITY_NAME: $(MANAGED_IDENTITY_NAME)
+
+                      # Azure key vault
+                      KEYVAULT_NAME: $(KEYVAULT_NAME)
+
+                      # Azure container registry
+                      ACR_NAME: $(ACR_NAME)
+
+                      # Docker image version
+                      IMAGE_TAG: $(IMAGE_TAG)
+
+                      # pipeline agent temp directory
+                      AGENT_TEMDIRECTORY: $(Agent.TemDirectory)  
+
+
+
+
+
+

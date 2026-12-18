@@ -35,7 +35,7 @@ spec:
 
         containers:
           - name: web
-            image: "${ACR_NAME}".azurecr.io/employee-greeting-web:1.0.0
+            image: "${ACR_LOGIN_SERVER}/employee-greeting-web:${IMAGE_TAG}"
             imagePullPolicy: IfNotPresent
 
             ports: 
