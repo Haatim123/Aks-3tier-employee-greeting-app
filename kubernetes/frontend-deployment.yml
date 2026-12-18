@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata: 
+  name: web
+  namespace: employee-greeting
+
+spec: 
+  replicas: 2 
+
+  revisionHistoryLimit: 5  
+
+  strategy: 
+    type: RollingUpdate
+
+    rollingUpdate:
+      maxSurge: 1 
+      maxUnavailable: 0
+
+    selector: 
+      matchLabels: 
+        app: web 
+
+    tempalte: 
+      metadata:
+        labels: 
+          app: web
+
+      spec: 
+        securityContext: 
+          runAsNonRoot: true
+
+          seccompProfile: 
+            type: RuntimeDefault
+
+        containers:
+          - name: web
+            image: "${ACR_NAME}".azurecr.io/employee-greeting-web:1.0.0
+            imagePullPolicy: IfNotPresent
+
+            ports: 
+              - name: http
+                containerPort:  8080
+
+            resources:  
+              requests: 
+                cpu: 50m
+                memory: 64Mi
+
+              limits:  
+                cpu: 250m
+                memory: 256Mi
+
+            readinessProbe:
+              httpGet: 
+                path: /healthz
+                port: 8080
+
+              initialDelaySeconds: 2 
+              periodSeconds: 10
+
+            livenessProbe:
+              httpGet: 
+                path: /healthz
+                port: 8080
+
+              initialDelaySeconds: 5
+              periodSeconds: 15
+
+            securityContext: 
+              allowPrivilegeEscalation: false
+
+              capabilities: 
+                drop: 
+                  - ALL    
+
+
+
+                                                 

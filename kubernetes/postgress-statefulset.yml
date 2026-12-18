@@ -1,0 +1,98 @@
+apiVersion:  apps/v1
+kind: Statefulset
+
+metadata: 
+  name: postgres
+  namespace: employee-greeting
+
+spec: 
+  serviceName: postgres
+
+  replicas: 1
+
+  selector: 
+    matchLables: 
+      app: postgres
+  
+  tempalte:
+    metadata: 
+      labels:
+        app: postgres
+
+        azure.workload.identity/use: "true"
+
+      spec: 
+        serviceAccountName: employee-kv-Sa
+
+        securityContext: 
+          fsGroup: 999
+
+        containers: 
+          - name: postgres
+
+            image: postgres:17-alpine
+
+            ports: 
+              - name: postgres
+                contianerPort: 5432
+
+            env: 
+              - name: POSTGRES_DB
+                value: employeedb
+
+              - name: POSTGRES_USER
+                value: employee
+
+              - name: POSTGRES_PASSWORD_FILE
+                value: /mnt/secrets/db-password
+
+
+            resources:
+              requests: 
+                cpu: 100m
+                memory: 256Mi
+
+              limits: 
+                cpu: 100m
+                memory: 1Gi
+
+              readinessProbe: 
+                exec: 
+                  command: 
+                    - /bin/sh
+                    -  -c
+                    - pg_isready -U employee -d employeedb
+
+                initialDelaySeconds: 5
+                periodSeconds: 10
+
+              volumeMounts: 
+                - name: data
+                  mountPath: /var/lib/postgresql/date
+
+                - name: keyvault-secrets
+                  mountPath: /mnt/secrets
+                  readOnly: true
+
+        volumes: 
+          - name: keyvault-secrets
+
+            csi: 
+              driver: secrets-store.csi.k8s.io
+              readOnly: true
+
+              volumeAttributes:
+                SecretProviderClass: employee-postgress-keyvault
+  volumeClaimTemplates: 
+    - metadata: 
+        name: data
+
+      spec: 
+        accessMode: 
+          - readWriteOnce
+
+        resources: 
+          requests: 
+            storage: 8 Gi                   
+
+       

@@ -1,0 +1,50 @@
+apiVersion: getway.networking.k8s.io/v1
+kind: Gateway
+
+metadata: 
+  name: employee-greeting-Gateway
+  namespace: employee-greeting
+
+spec:
+  gatewayClassName: approuting-istio
+
+  listeners:
+    -  name: http
+       protocol: http
+       port: 80
+
+       allowedRoutes: 
+         namespaces:
+           from: Same
+
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+
+metadata: 
+  name: employee-greeting-rollingUpdate
+  namespace: employee-greeting
+
+spec: 
+  parentRefs: 
+    -  name: employee-greeting-gateway
+
+  rules: 
+    - matches: 
+        - path: 
+            type: PathPrefix
+            value: /api
+
+      backendRefs: 
+        - name: api
+          port: 80
+
+    - matches: 
+        - path: 
+            type: PathPrefix
+            value: /
+
+      backendRefs:
+        - name: web
+          port: 80 
+
