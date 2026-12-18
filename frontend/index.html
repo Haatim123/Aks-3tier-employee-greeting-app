@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Employee Greeting App</title>
+  <style>
+    body {font-family: Arial, sans-serif; background: #edf3fa; margin: 0; padding: 30px; color: #18304d;}
+    main {max-width: 650px; margin: auto; background: white; padding: 28px; border-radius: 12px;}
+    input, button {font-size: 16px; padding: 10px; }
+    input { width: 55%; } button {background: #126465; color: white; border: 0; cursor: pointer;}
+    li { padding: 8px 0; border-bottom: 1px solid #ddd; }
+  </style>
+</head>
+
+<body>
+<main>
+  <h1>Employee Greeting Application</h1>
+  <p>Hosted on Azure Kubernetes Service (AKS)</p>
+  <form id="greetingForm">
+    <label for="name">Employee name:</label><br><br>
+    <input id="name" maxlength="60" required placeholder="Enter your name">
+    <button type="submit">Submit</button>
+  </form>
+  <p id="status" role="status" aria-live-"polite"></p>
+  <h2>Recent greetings</h2>
+  <ul id="greetings"></ul>
+</main>
+
+<script>
+    const status =  document.getElementById('status');
+    const list = document.getElementById('greetings');
+    async function loadGreetings(){
+      try {
+        const response = await fetch('/api/greetings');
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const greetings = await response.json();
+        list.replaceChildren();
+        for (const greeting of greetings){
+           const item = document.createElement('li');
+           item.textContent =  greeting.message;
+           list.appendChild(item); 
+        }
+      } catch (error) { status.textContent = `unable to load greetings: ${error.message}`; }
+    }
+    
+
+    document.getElementById('greetingForm').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const name = document.getElementById('name').value.trim();
+      if (!name) return;
+      try {
+        const response = await fetch('/api/greetings', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name })
+        });
+        if (!response.ok) throw new Error('HTTP ${response.status}');
+        const result= await response.json();
+        status.textContent = result.message;
+        document.getElementById('name').value = '';
+        await loadGreetings();
+      } catch (error) { status.textContent = `Unable to save greeting: ${error.message}`; }
+
+    });
+    loadGreetings();
+</script>
+
+</body>
+</html>
