@@ -1,28 +1,28 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 
-metadata: 
+metadata:
   name: postgres-ingress-policy
   namespace: employee-greeting
 
-spec: 
-  podSelector: 
+spec:
+  podSelector:
     matchLabels:
-      app:  postgres
+      app: postgres
 
-  policyTypes: 
+  policyTypes:
     - Ingress
 
-  ingress: 
-    - from: 
-        - podSelector: 
-            matchLabels: 
-              app: api 
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: api
 
-        - podSelector:  
-            matchLabels: 
+        - podSelector:
+            matchLabels:
               batch.kubernetes.io/job-name: db-init-v1
 
-      ports: 
+      ports:
         - protocol: TCP
-          port: 5432                   
+          port: 5432

@@ -1,42 +1,58 @@
-#!/usr/bin/env bash 
+#!/usr/bin/env bash
+set -euo pipefail
 
-set -euo pipefail 
+NAMESPACE="employee-greeting"
 
-Namespace="employee-greeting"
-echo "verufying Application ...."
+echo "Verifying Employee Greeting application..."
 
-# verify backend rollout. 
+# Verify backend Deployment
+echo "Checking backend Deployment..."
 kubectl -n "$NAMESPACE" rollout status \
     deployment/api \
     --timeout=300s
 
-# verify frontend rollout. 
+# Verify frontend Deployment
+echo "Checking frontend Deployment..."
 kubectl -n "$NAMESPACE" rollout status \
-    deployment/web \
+    deployment/frontend \
     --timeout=300s
 
-# verify PostgreSQL. 
+# Verify PostgreSQL StatefulSet
+echo "Checking PostgreSQL StatefulSet..."
 kubectl -n "$NAMESPACE" rollout status \
-    deployment/postgre \
-    --timeout=300s    
+    statefulset/postgres \
+    --timeout=300s
 
-# verify database initialization. 
+# Verify database initialization Job
+echo "Checking database initialization..."
 kubectl -n "$NAMESPACE" wait \
+    --for=condition=complete \
     job/db-init-v1 \
-    --timeout=120s  
+    --timeout=120s
 
-# Display application resources. 
+# Display Kubernetes resources
+echo "Displaying application resources..."
+
 kubectl -n "$NAMESPACE" get pods
 kubectl -n "$NAMESPACE" get deployments
+kubectl -n "$NAMESPACE" get statefulsets
 kubectl -n "$NAMESPACE" get services
+kubectl -n "$NAMESPACE" get jobs
 kubectl -n "$NAMESPACE" get hpa
-kubectl -n "$NAMESPACE" get gateway, httproute
+kubectl -n "$NAMESPACE" get pdb
 
-# check whether the Gateway is programmed. 
+# Display Gateway and HTTPRoute resources
+echo "Checking Gateway API resources..."
+
+kubectl -n "$NAMESPACE" get gateway
+kubectl -n "$NAMESPACE" get httproute
+
+# Verify Gateway is programmed by its controller
+echo "Waiting for Gateway to become programmed..."
+
 kubectl -n "$NAMESPACE" wait \
-   --for=condition=programmed \
-   gateway/employee-greeting-gateway \
-   --timeout=180s
+    --for=condition=Programmed \
+    gateway/employee-greeting-gateway \
+    --timeout=180s
 
-echo "kubernetes deployment verification completed"   
-
+echo "Employee Greeting deployment verification completed successfully."

@@ -1,70 +1,69 @@
 apiVersion: batch/v1
-kind: job 
+kind: Job
 
-metadata: 
+metadata:
   name: db-init-v1
   namespace: employee-greeting
 
-spec: 
-  backoffLimit: 5 
+spec:
+  backoffLimit: 5
 
-tempalte: 
-  metadata: 
-    labels: 
-      azure.workload.identity/use: "true"
+  template:
+    metadata:
+      labels:
+        azure.workload.identity/use: "true"
 
-  spec: 
-    serviceAccountName: employee-kv-Sa
+    spec:
+      serviceAccountName: employee-kv-sa
+      restartPolicy: Never
 
-    restartPolicy: onFailure
+      containers:
+        - name: migrate
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
 
-    containers: 
-      - name: migrate
+          command:
+            - /bin/sh
+            - -ec
 
-        image: postgres:17-alpine
+          args:
+            - |
+              export PGPASSWORD="$(cat /mnt/secrets/db-password)"
 
-        command: 
-          - /bin/sh
-          - -ec        
+              until pg_isready \
+                -h postgres \
+                -U employee \
+                -d employeedb; do
+                echo "Waiting for PostgreSQL..."
+                sleep 3
+              done
 
-        args:  
-          - |
-            export PGPASSWORD="$(cat /mnt/secrets/db-password)"
+              psql \
+                -v ON_ERROR_STOP=1 \
+                -h postgres \
+                -U employee \
+                -d employeedb \
+                -f /schema/schema.sql
 
-            until pg_isready \
-              -h postgres \
-              -U employee \
-              -d employeedb; do
-              sleep 3
-            done
+              unset PGPASSWORD
 
-            psql \
-              -V ON_ERROR_STOP=1 \  
-              -h postgres \ 
-              -U employee \
-              -d employeedb \
-              -f /schema/schema.sql
+          volumeMounts:
+            - name: schema
+              mountPath: /schema
+              readOnly: true
 
-            unset PGPASSWORD
+            - name: keyvault-secrets
+              mountPath: /mnt/secrets
+              readOnly: true
 
-        volumeMounts:
-          - name: schema
-            mountPath: /schema
+      volumes:
+        - name: schema
+          configMap:
+            name: employee-greeting-db-schema
+
+        - name: keyvault-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
             readOnly: true
-
-          - name: keyvault-secrets
-            mountPath: /mnt/secrets
-            readOnly: true
-
-    volumes: 
-      -  name: schema
-         configMap: 
-           name: employee-greeting-db-schema
-
-      - name: keyvault-secrets
-        csi: 
-          driver: secrets-store-csi.k8s.io
-          readOnly: true
-
-          volumeAttributes:
-            SecretProviderClass: employee-postgres-keyvault                      
+            volumeAttributes:
+              secretProviderClass: employee-postgres-keyvault

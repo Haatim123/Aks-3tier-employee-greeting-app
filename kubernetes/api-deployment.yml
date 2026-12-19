@@ -1,4 +1,3 @@
-
 apiVersion: apps/v1
 kind: Deployment
 
@@ -36,7 +35,8 @@ spec:
 
       containers:
         - name: api
-          image: "${ACR_LOGIN_SERVER}/employee-greeting-api:${IMAGE_TAG}"
+          image: "${API_IMAGE}"
+          imagePullPolicy: IfNotPresent
 
           ports:
             - name: http
