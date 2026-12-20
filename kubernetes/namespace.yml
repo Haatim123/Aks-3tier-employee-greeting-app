@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+
+metadata:
+  name: employee-greeting
+
+  labels:
+    app.kubernetes.io/name: employee-greeting
+    app.kubernetes.io/part-of: employee-greeting

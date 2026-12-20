@@ -1,0 +1,295 @@
+
+trigger:
+  branches:
+    include:
+      - main
+
+# --------------------------------------------------
+# GLOBAL PIPELINE VARIABLES
+# --------------------------------------------------
+
+variables:
+  - group: vg-employee-greeting-shared
+
+  - name: IMAGE_TAG
+    value: $(Build.BuildId)
+
+# ==================================================
+# PIPELINE STAGES
+# ==================================================
+
+stages:
+
+  # ==================================================
+  # STAGE 1: BUILD AND VALIDATE APPLICATION
+  # ==================================================
+
+  - stage: Build
+    displayName: "Build and Validate Application"
+
+    jobs:
+      - job: BuildAPI
+        displayName: "Build .NET Application"
+
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          - checkout: self
+
+          # Install .NET SDK
+          - task: UseDotNet@2
+            displayName: "Install .NET SDK 10"
+            inputs:
+              packageType: sdk
+              version: "10.0.x"
+
+          # Restore NuGet Packages
+          - task: DotNetCoreCLI@2
+            displayName: "Restore NuGet Packages"
+            inputs:
+              command: restore
+              projects: "api/EmployeeGreeting.Api.csproj"
+
+          # Build Backend API
+          - task: DotNetCoreCLI@2
+            displayName: "Build Backend API"
+            inputs:
+              command: build
+              projects: "api/EmployeeGreeting.Api.csproj"
+              arguments: "--configuration Release --no-restore"
+
+  # ==================================================
+  # STAGE 2: BUILD AND PUSH DOCKER IMAGES
+  # ==================================================
+
+  - stage: BuildImages
+    displayName: "Build and Push Docker Images"
+    dependsOn: Build
+    condition: succeeded()
+
+    jobs:
+      - job: DockerBuild
+        displayName: "Build Images in ACR"
+
+        pool:
+          vmImage: "ubuntu-latest"
+
+        steps:
+          - checkout: self
+
+          - task: AzureCLI@2
+            displayName: "Build Backend and Frontend Images in ACR"
+            inputs:
+              azureSubscription: "sc-employee-greeting-acr-wif"
+              scriptType: bash
+              scriptLocation: inlineScript
+
+              inlineScript: |
+                set -euo pipefail
+
+                # Validate required variables
+                : "${ACR_NAME:?ACR_NAME is required}"
+                : "${IMAGE_TAG:?IMAGE_TAG is required}"
+
+                echo "======================================"
+                echo "Starting ACR image builds"
+                echo "Image tag: ${IMAGE_TAG}"
+                echo "======================================"
+
+                # Build Backend API
+                echo "Building backend API image..."
+
+                az acr build \
+                  --registry "${ACR_NAME}" \
+                  --image "employee-greeting-api:${IMAGE_TAG}" \
+                  ./api
+
+                echo "Backend API image build completed."
+
+                # Build Frontend
+                echo "Building frontend image..."
+
+                az acr build \
+                  --registry "${ACR_NAME}" \
+                  --image "employee-greeting-web:${IMAGE_TAG}" \
+                  ./frontend
+
+                echo "Frontend image build completed."
+
+                # Verify repositories and tags
+                echo "Verifying pushed images..."
+
+                az acr repository show-tags \
+                  --name "${ACR_NAME}" \
+                  --repository employee-greeting-api \
+                  --query "[?@=='${IMAGE_TAG}']" \
+                  --output tsv
+
+                az acr repository show-tags \
+                  --name "${ACR_NAME}" \
+                  --repository employee-greeting-web \
+                  --query "[?@=='${IMAGE_TAG}']" \
+                  --output tsv
+
+                echo "======================================"
+                echo "Both Docker images built successfully."
+                echo "======================================"
+
+            env:
+              ACR_NAME: $(ACR_NAME)
+              IMAGE_TAG: $(IMAGE_TAG)
+
+  # ==================================================
+  # STAGE 3: DEPLOY TO DEVELOPMENT AKS
+  # ==================================================
+
+  - stage: DeployDev
+    displayName: "Deploy to Development AKS"
+    dependsOn: BuildImages
+    condition: succeeded()
+
+    variables:
+      - group: vg-employee-greeting-dev
+
+    jobs:
+      - deployment: DeployDevApplication
+        displayName: "Deploy Employee Greeting Application"
+        environment: employee-greeting-dev
+
+        pool:
+          vmImage: "ubuntu-latest"
+
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - task: AzureCLI@2
+                  displayName: "Deploy Application to Development AKS"
+                  inputs:
+                    azureSubscription: "sc-employee-greeting-dev-wif"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+
+                    inlineScript: |
+                      set -euo pipefail
+
+                      echo "======================================"
+                      echo "Starting Development Deployment"
+                      echo "Image tag: ${IMAGE_TAG}"
+                      echo "======================================"
+
+                      # Install Kubernetes CLI tools
+                      echo "Installing kubectl and kubelogin..."
+
+                      az aks install-cli
+
+                      # Configure temporary kubeconfig
+                      export KUBECONFIG="${AGENT_TEMPDIRECTORY}/kubeconfig"
+
+                      # Execute deployment script
+                      echo "Executing deployment script..."
+
+                      bash scripts/deploy-workload.sh
+
+                      echo "======================================"
+                      echo "Development deployment completed."
+                      echo "======================================"
+
+                  env:
+
+                    # Azure Infrastructure
+                    RESOURCE_GROUP: $(RESOURCE_GROUP)
+                    AKS_NAME: $(AKS_NAME)
+
+                    # Workload Identity
+                    IDENTITY_RESOURCE_GROUP: $(IDENTITY_RESOURCE_GROUP)
+                    MANAGED_IDENTITY_NAME: $(MANAGED_IDENTITY_NAME)
+
+                    # Azure Key Vault
+                    KEYVAULT_NAME: $(KEYVAULT_NAME)
+
+                    # Azure Container Registry
+                    ACR_NAME: $(ACR_NAME)
+
+                    # Docker Image Version
+                    IMAGE_TAG: $(IMAGE_TAG)
+
+                    # Pipeline Agent Temporary Directory
+                    AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)
+
+  # ==================================================
+  # STAGE 4: DEPLOY TO PRODUCTION AKS
+  # ==================================================
+
+  # Enable this stage after Development deployment
+  # and validation are completed successfully.
+
+  # - stage: DeployProd
+  #   displayName: "Deploy to Production AKS"
+  #   dependsOn: DeployDev
+  #   condition: succeeded()
+
+  #   variables:
+  #     - group: vg-employee-greeting-prod
+
+  #   jobs:
+  #     - deployment: DeployProdApplication
+  #       displayName: "Deploy Employee Greeting Production Application"
+  #       environment: employee-greeting-prod
+
+  #       pool:
+  #         vmImage: "ubuntu-latest"
+
+  #       strategy:
+  #         runOnce:
+  #           deploy:
+  #             steps:
+  #               - checkout: self
+
+  #               - task: AzureCLI@2
+  #                 displayName: "Deploy to Production AKS"
+  #                 inputs:
+  #                   azureSubscription: "Azure subscription 2"
+  #                   scriptType: bash
+  #                   scriptLocation: inlineScript
+
+  #                   inlineScript: |
+  #                     set -euo pipefail
+
+  #                     echo "Starting Production Deployment..."
+
+  #                     # Install Kubernetes CLI tools
+  #                     az aks install-cli
+
+  #                     # Configure temporary kubeconfig
+  #                     export KUBECONFIG="${AGENT_TEMPDIRECTORY}/kubeconfig"
+
+  #                     # Execute deployment script
+  #                     bash scripts/deploy-workload.sh
+
+  #                     echo "Production deployment completed."
+
+  #                 env:
+
+  #                   # Azure Infrastructure
+  #                   RESOURCE_GROUP: $(RESOURCE_GROUP)
+  #                   AKS_NAME: $(AKS_NAME)
+
+  #                   # Workload Identity
+  #                   IDENTITY_RESOURCE_GROUP: $(IDENTITY_RESOURCE_GROUP)
+  #                   MANAGED_IDENTITY_NAME: $(MANAGED_IDENTITY_NAME)
+
+  #                   # Azure Key Vault
+  #                   KEYVAULT_NAME: $(KEYVAULT_NAME)
+
+  #                   # Azure Container Registry
+  #                   ACR_NAME: $(ACR_NAME)
+
+  #                   # Docker Image Version
+  #                   IMAGE_TAG: $(IMAGE_TAG)
+
+  #                   # Pipeline Agent Temporary Directory
+  #                   AGENT_TEMPDIRECTORY: $(Agent.TempDirectory)

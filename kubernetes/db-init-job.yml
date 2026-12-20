@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: Job
+
+metadata:
+  name: db-init-v1
+  namespace: employee-greeting
+
+spec:
+  backoffLimit: 5
+
+  template:
+    metadata:
+      labels:
+        azure.workload.identity/use: "true"
+
+    spec:
+      serviceAccountName: employee-kv-sa
+      restartPolicy: Never
+
+      containers:
+        - name: migrate
+          image: postgres:17-alpine
+          imagePullPolicy: IfNotPresent
+
+          command:
+            - /bin/sh
+            - -ec
+
+          args:
+            - |
+              export PGPASSWORD="$(cat /mnt/secrets/db-password)"
+
+              until pg_isready \
+                -h postgres \
+                -U employee \
+                -d employeedb; do
+                echo "Waiting for PostgreSQL..."
+                sleep 3
+              done
+
+              psql \
+                -v ON_ERROR_STOP=1 \
+                -h postgres \
+                -U employee \
+                -d employeedb \
+                -f /schema/schema.sql
+
+              unset PGPASSWORD
+
+          volumeMounts:
+            - name: schema
+              mountPath: /schema
+              readOnly: true
+
+            - name: keyvault-secrets
+              mountPath: /mnt/secrets
+              readOnly: true
+
+      volumes:
+        - name: schema
+          configMap:
+            name: employee-greeting-db-schema
+
+        - name: keyvault-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: employee-postgres-keyvault
